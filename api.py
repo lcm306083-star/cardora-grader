@@ -102,6 +102,7 @@ def grade_bytes(data, category=None):
         "company": company_grades(dg),               # 타사 추정 등급 줄
         "subs": g["subs"],
         "authenticity": {"level": v["level"], "note": v["note"], "source": v["source"]},
+        "features": learn.features_from_result(g),    # 학습용 인쇄 서명(웹이 Supabase에 쌓음)
         "identify": {
             "card": best.get("name"), "set": best.get("set"),
             "number": best.get("number") or best.get("passcode"),
