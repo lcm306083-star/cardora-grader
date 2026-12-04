@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import json
+import base64
 import tempfile
 import subprocess
 import urllib.parse
@@ -57,8 +58,7 @@ def _ocr_images(paths):
     except ImportError:
         pass
     if not os.path.exists(OCR_PYTHON):
-        raise RuntimeError("OCR 엔진(EasyOCR)이 없습니다. identify.py의 OCR_PYTHON을 easyocr가 "
-                           "설치된 파이썬으로 지정하거나 `pip install easyocr` 하세요.")
+        return _ocr_space(paths)   # 클라우드(easyocr/로컬엔진 없음) → 경량 HTTP OCR
     proc = subprocess.run([OCR_PYTHON, "-c", _OCR_WORKER, *paths], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=180)
     mark = proc.stdout.find("<<<OCR>>>")
@@ -66,6 +66,41 @@ def _ocr_images(paths):
         raise RuntimeError("OCR 실패: " + (proc.stderr or proc.stdout)[-300:])
     raw = json.loads(proc.stdout[mark + len("<<<OCR>>>"):])
     return [[(xy[0], xy[1], t, c) for (xy, t, c) in img] for img in raw]
+
+
+def _ocr_space(paths):
+    """클라우드용 경량 OCR — OCR.space 무료 HTTP API. torch 불필요(512MB 서버 OK).
+    반환형은 _ocr_images와 동일: [[(x, y, text, conf), ...], ...].
+    OCR_SPACE_KEY 환경변수 권장(무료 발급). 없으면 데모키로 저용량 동작."""
+    key = os.environ.get("OCR_SPACE_KEY") or "helloworld"
+    out = []
+    for p in paths:
+        img = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            out.append([]); continue
+        h, w = img.shape[:2]; m = max(h, w)        # OCR.space 무료는 ~1MB 제한 → 축소
+        if m > 1000:
+            s = 1000.0 / m; img = cv2.resize(img, (int(w * s), int(h * s)))
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        b64 = base64.b64encode(buf.tobytes()).decode()
+        form = urllib.parse.urlencode({
+            "apikey": key, "OCREngine": "2", "isOverlayRequired": "true",
+            "scale": "true", "base64Image": "data:image/jpg;base64," + b64,
+        }).encode()
+        try:
+            req = urllib.request.Request("https://api.ocr.space/parse/image", data=form)
+            with urllib.request.urlopen(req, timeout=45) as r:
+                res = json.loads(r.read())
+            toks = []
+            for pr in res.get("ParsedResults") or []:
+                for ln in ((pr.get("TextOverlay") or {}).get("Lines") or []):
+                    for wd in ln.get("Words") or []:
+                        toks.append((float(wd.get("Left", 0)), float(wd.get("Top", 0)),
+                                     wd.get("WordText", ""), 0.9))
+            out.append(toks)
+        except Exception:
+            out.append([])    # OCR 실패는 치명적 아님 → 식별/시세만 생략
+    return out
 
 
 # ---------------- 카드에서 텍스트 추출(공용) ----------------
@@ -191,12 +226,22 @@ def _by_name(lang, name, number):
 
 
 def lookup(name=None, number=None, total=None, langs=DEFAULT_LANGS):
-    """언어별로 번호+총매수 → 이름 순으로 매칭. (후보목록, 신뢰도)."""
+    """매칭 (후보목록, 신뢰도). 이름이 또렷하면 '같은 종'을 우선(엉뚱한 카드 시세 방지),
+    이름이 없으면(한글판 등) 번호+총매수로 ja DB에서 매칭."""
+    nm = (name or "").strip().lower()
+    def name_ok(hit):                        # 번호매칭이 OCR 이름과 종이 다르면 신뢰 안 함
+        hn = (hit.get("name") or "").lower()
+        return (not nm) or (nm in hn) or (hn in nm)
+    if len(nm) >= 4:                         # 0) 이름 또렷 → 이름(+번호) 우선
+        for lang in langs:
+            hits = _by_name(lang, name, number)
+            if hits:
+                return hits[:5], ("high" if number else "medium")
     for lang in langs:                       # 1) 번호+총매수(가장 변별적, 언어무관)
-        hits = _by_number(lang, number, total)
+        hits = [h for h in _by_number(lang, number, total) if name_ok(h)]
         if hits:
             return hits[:5], ("high" if len(hits) == 1 else "medium")
-    for lang in langs:                       # 2) 이름(+번호)
+    for lang in langs:                       # 2) 이름 폴백
         hits = _by_name(lang, name, number)
         if hits:
             return hits[:5], ("medium" if number else "low")
