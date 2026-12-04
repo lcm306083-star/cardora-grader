@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+_env/
+learn_profiles/
+data/
+*.log
+# 대용량 테스트/샘플 이미지 (서비스에 불필요 · 아이콘은 유지)
+test_card.png
+pika_*.png
+*_overlay.png
+KakaoTalk_*.jpg
+54baf7ef-9af6-45a8-9a05-233229da258b.png
+6a2cce4e-7945-4cbe-a186-f3457bea3c4d.png
+CD-*.txt
+
+# 비밀 키 / 리포트 산출물 (절대 커밋 금지)
+*.key
+apitcg.key
+CD-*

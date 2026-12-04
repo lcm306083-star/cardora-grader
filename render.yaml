@@ -1,0 +1,13 @@
+# Render 블루프린트 — 레포를 연결하면 이 설정대로 자동 생성됨
+# (대시보드에서 New → Blueprint → 이 레포 선택)
+services:
+  - type: web
+    name: cardora-grader
+    runtime: docker
+    plan: starter            # 항상 켜짐(512MB). free는 비활성 시 잠들어서 첫 요청이 느림
+    region: singapore        # 한국에서 가장 가까움
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: GRADER_TOKEN    # 웹(Vercel)과 동일한 비밀문자열을 여기에 입력(대시보드에서 Secret로)
+        sync: false

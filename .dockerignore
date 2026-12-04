@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.git/
+.venv/
+venv/
+_env/
+learn_profiles/
+data/
+*.log
+*.bat
+CD-*.txt
+# 대용량 테스트/샘플 이미지는 빼고, 서비스에 필요한 아이콘만 포함
+*.png
+*.jpg
+*.jpeg
+!icon-192.png
+!icon-512.png
