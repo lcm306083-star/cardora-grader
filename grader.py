@@ -227,6 +227,49 @@ def detect_card(img, target_h=1000, pad=0.02, margin=0.04):
     return warped, info
 
 
+# 카드가 기울어져 들어오면(촬영/검출 폴백) 외곽선 기준으로 똑바로 세운다.
+# 외곽(물리 카드) 기준이라 진짜 미스컷(내부 프레임만 틀어짐)은 보정되지 않고 그대로 감점된다.
+DESKEW_MIN_DEG = 0.4      # 이 이상 기울면 회전 보정
+RETAKE_TILT_DEG = 8.0     # 이 이상이면 보정 대신 재촬영 경고
+
+
+def _card_angle(card, bg_thr=40):
+    """카드 이미지에서 '카드(밝음) vs 균일 여백(어두움)'을 분리해 외곽 회전각(도)을 구한다.
+    반환: [-45,45] 범위 각도(0=똑바름). 검출 실패 시 0."""
+    gray = cv2.cvtColor(card, cv2.COLOR_BGR2GRAY)
+    _, m = cv2.threshold(gray, bg_thr, 255, cv2.THRESH_BINARY)
+    cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not cnts:
+        return 0.0
+    c = max(cnts, key=cv2.contourArea)
+    if cv2.contourArea(c) < 0.2 * card.shape[0] * card.shape[1]:
+        return 0.0
+    ang = cv2.minAreaRect(c)[2]
+    # minAreaRect 각도는 버전/변 선택에 따라 0~90 → 똑바른 카드 기준 [-45,45]로 정규화
+    if ang > 45:
+        ang -= 90
+    elif ang < -45:
+        ang += 90
+    return float(ang)
+
+
+def _deskew_card(card, info):
+    """기울어진 카드를 외곽 기준으로 똑바로 세운다. 너무 심하면 재촬영 플래그."""
+    ang = _card_angle(card)
+    a = abs(ang)
+    if a >= RETAKE_TILT_DEG:
+        info["retake"] = True
+        info["retake_note"] = "카드가 너무 기울어졌습니다. 카드를 똑바로 맞춰 다시 촬영해 주세요."
+        return card, info
+    if a >= DESKEW_MIN_DEG:
+        h, w = card.shape[:2]
+        M = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), ang, 1.0)
+        card = cv2.warpAffine(card, M, (w, h), flags=cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=(18, 18, 22))
+        info["deskewed_deg"] = round(ang, 1)
+    return card, info
+
+
 # ----------------------------------------------------------------------
 # 2. 센터링 측정 (테두리 색 전이 방식)
 # ----------------------------------------------------------------------
@@ -794,6 +837,7 @@ def finalize(subs, lr_ratio, tb_ratio):
 
 def grade_card(image_bgr):
     card, info = detect_card(image_bgr)
+    card, info = _deskew_card(card, info)   # 기울어진 카드 바로 세우기(+너무 심하면 재촬영 플래그)
     cen = measure_centering(card)
     inner = cen["inner"]
     cor = analyze_corners(card)

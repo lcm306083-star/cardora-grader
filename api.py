@@ -70,6 +70,9 @@ def grade_bytes(data, category=None):
     try:
         with _grade_lock:
             g = grader.grade_card(img)                 # 상태 그레이딩(센터링/모서리/…)
+            if g.get("detect_info", {}).get("retake"):  # 카드가 너무 기울어짐 → 점수 대신 재촬영
+                return {"ok": False, "error": "retake",
+                        "retake_note": g["detect_info"].get("retake_note", "")}
             v = learn.verdict(category or None, g)      # 진위(규칙형+학습)
             ident = None
             if category and identify is not None:       # 식별은 파일경로 필요 → 임시파일
