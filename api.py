@@ -89,6 +89,13 @@ def grade_bytes(data, category=None):
                     overlay_b64 = base64.b64encode(buf.tobytes()).decode()
             except Exception:
                 pass
+            norm_b64 = None                             # 보정된 카드 원본(인터랙티브 센터링 도구용)
+            try:
+                nok, nbuf = cv2.imencode(".jpg", g["card_img"], [cv2.IMWRITE_JPEG_QUALITY, 86])
+                if nok:
+                    norm_b64 = base64.b64encode(nbuf.tobytes()).decode()
+            except Exception:
+                pass
     finally:
         if tmp:
             try: os.remove(tmp.name)
@@ -114,6 +121,12 @@ def grade_bytes(data, category=None):
         },
         "graded_estimate": graded_price.estimate_lines(raw_val, dg),
         "overlay": overlay_b64,
+        "norm_image": norm_b64,                      # 보정된 카드(인터랙티브 센터링 도구가 그 위에 선을 그림)
+        "center_box": {                              # 자동검출 시작점(사용자가 끌어서 미세조정)
+            "w": int(g["card_img"].shape[1]), "h": int(g["card_img"].shape[0]),
+            "outer": [int(x) for x in g["centering"]["card_box"]],
+            "inner": [int(x) for x in g["centering"]["inner"]],
+        },
     }
 
 
